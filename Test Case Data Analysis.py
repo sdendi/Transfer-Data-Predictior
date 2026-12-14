@@ -1,6 +1,5 @@
 import csv
 from statistics import median
-import unicodedata
 from pathlib import Path
 #import soccerdata as sd
 # Create scraper class instance
@@ -8,82 +7,6 @@ from pathlib import Path
 #player_season_stats = fbref.read_player_season_stats(stat_type="standard")
 
 MIN_APPEARANCES = 15
-
-# Main positions from Transfermarkt's 2018/19 squad pages.
-FORWARD_ROLE_NAMES = {
-    "Winger": """
-        adamatraore ademolalookman alirezajahanbakhsh androstownsend
-        christianatsutwasam davidbrooks davidjuniorhoilett demaraigray
-        diogojota dwightmcneil edenhazard eriklamela felipeanderson
-        floydayite gradydiangana harveybarnes helderwandersousaazevedocosta
-        heungminson isaacmbenza ivancavaleiro johannberggumundsson jordonibe
-        joseizquierdo joshmurphy juniorstanislas leroysane lucasmoura
-        marcusrashford mohamedsalah nathanredmond nathanielmendezlaing
-        pedrorodriguez rachidghezzal raheemsterling riyadmahrez robertsnodgrass
-        robertkenedynunesdonascimento ryanfraser ryangunobabel sadiomane
-        sollymarch theowalcott wilfriedzaha willian bernardaniciocaldeiraduarte
-        alexiwobi
-    """,
-    "Striker": """
-        aleksandarmitrovic alexandrelacazette alexissanchez alvaromorata
-        andregray anthonymartial ashleybarnes ayozeperez callumpaterson
-        callumwilson cenktosun charlieaustin chriswood christianbenteke
-        danielsturridge dannyings dominiccalvertlewin eliaskachunga
-        fernandollorentetorres florinandone gabrieljesus gerarddeulofeu
-        glennmurray harrykane isaacsuccess jamievardy javierhernandez
-        jordanayew joselu joshuaking         kelechiiheanacho kennethdahrupzohore
-        laurentdepoitre lucasperez lucianovietto lysmousset markoarnautovic
-        michailantonio mohamedelyounoussi oliviergiroud oumarniasse
-        pierreemerickaubameyang rauljimenez richarlison romelulukaku rondon
-        samvokes sergioaguero shinjiokazaki stevemounie troydeeney robertofirmino
-        yoshinorimuto jurgenlocadia
-    """,
-    "Other/Unverified": """
-         
-    """,
-}
-FORWARD_ROLE_BY_NAME = {
-    player_name: role
-    for role, player_names in FORWARD_ROLE_NAMES.items()
-    for player_name in player_names.split()
-}
-
-# Group normalized player-name keys by midfielder role.
-MIDFIELDER_ROLE_NAMES = {
-    "Attacking": """
-        aaronlennon alexpritchard andreschurrle anthonyknockaert bernardosilva
-        bobbyreid christianeriksen delealli davidsilva gylfisigurdsson
-        henrikhmkhitaryan jamesmaddison jesselingard juanmata kevindebruyne
-        mesutozil morgangibbswhite pascalgro robertopereyra xherdanshaqiri
-    """,
-    "Central": """
-        aaronmooy aaronramsey abdoulayedoucoure anderherrera andreaspereira
-        andregomes ashleywestwood beramkayal dangosling davypropper fred
-        georginiowijnaldum harryarter harrywinks ilkaygundogan jamesmcarthur
-        jamesmilner         jameswardprowse jeanmichelseri jeffhendrick
-        jeffreyschlupp joaomoutinho joeralls jonjoshelvey jordanhenderson
-        juninhobacuna marcalbrighton marknoble mateokovacic matteoguendouzi
-        maxmeyer moussasissoko nabykeita ngolokante paulpogba philipbilling
-        robbiebrady rossbarkley rubenloftuscheek stuartarmstrong tomcairney
-        tomdavies victorcamarasa willhughes
-    """,
-    "Defensive": """
-        andrewsurman andrefrankzamboanguissa aroneinargunnarsson cheikhoukouyate
-        dalestephens declanrice etiennecapoue fabinho fernandinho
-        florenthadergjonaj granitxhaka idrissagueye isaachayden jackcork
-        jeffersonlerma jonathanhogg jorginho kevinmcdonald kisungyueng
-        leanderdendoncker lucastorreira lukamilivojevic mariolemina mattritchie
-        mohameddiame nampalysmendy nemanjamatic oriolromeu pedroobiang
-        pierreemilehjbjerg rubenneves rubenvinagre scottmctominay wilfredndidi
-        yvesbissouma
-    """,
-}
-MIDFIELDER_ROLE_BY_NAME = {
-    player_name: role
-    for role, player_names in MIDFIELDER_ROLE_NAMES.items()
-    for player_name in player_names.split()
-}
-
 
 def percentile_score(value, peer_values):
     """Return a value's percentile among peers, averaging the rank of ties."""
@@ -94,32 +17,6 @@ def percentile_score(value, peer_values):
     tied = sum(peer_value == value for peer_value in peer_values)
     average_rank = below + (tied - 1) / 2
     return average_rank / (len(peer_values) - 1) * 100
-
-
-def forward_role(name):
-    """Return a sourced role designation, or an explicit fallback."""
-    normalized_name = "".join(
-        character
-        for character in unicodedata.normalize("NFKD", name)
-        .encode("ascii", "ignore")
-        .decode("ascii")
-        .casefold()
-        if character.isalnum()
-    )
-    return FORWARD_ROLE_BY_NAME.get(normalized_name, "Other/Unverified")
-
-
-def midfielder_role(name):
-    """Return a manually assigned midfielder category."""
-    normalized_name = "".join(
-        character
-        for character in unicodedata.normalize("NFKD", name)
-        .encode("ascii", "ignore")
-        .decode("ascii")
-        .casefold()
-        if character.isalnum()
-    )
-    return MIDFIELDER_ROLE_BY_NAME.get(normalized_name, "Attacking")
 
 
 def calculate_player_rating(
@@ -150,7 +47,7 @@ def calculate_player_rating(
         }
         weights.update(defensive_weights)
     elif is_midfielder:
-        midfielder_category = midfielder_role(stats["name"])
+        midfielder_category = stats["role"]
         attacking_share = {
             "Attacking": 0.75,
             "Central": 0.50,
@@ -193,7 +90,7 @@ def calculate_player_rating(
     rating = sum(
         category_scores[metric] * weight for metric, weight in weights.items()
     )
-    return rating + rating_adjustment, category_scores, weights
+    return max(0.0, min(100.0, rating + rating_adjustment)), category_scores, weights
 
 
 def calculate_median_adjustments(
@@ -216,19 +113,17 @@ def calculate_median_adjustments(
         baseline - median(defender_ratings) if defender_ratings else 0.0
     )
 
-    forward_adjustments = {}
-    for role in ("Winger", "Striker", "Other/Unverified"):
-        role_ratings = [
-            calculate_player_rating(
-                stats,
-                forward_stats,
-                defender_stats,
-            )[0]
-            for stats in forward_stats
-            if forward_role(stats["name"]) == role
-        ]
-        if role_ratings:
-            forward_adjustments[role] = baseline - median(role_ratings)
+    forward_ratings = [
+        calculate_player_rating(
+            stats,
+            forward_stats,
+            defender_stats,
+        )[0]
+        for stats in forward_stats
+    ]
+    forward_adjustment = (
+        baseline - median(forward_ratings) if forward_ratings else 0.0
+    )
 
     midfielder_adjustments = {}
     for role in ("Attacking", "Central", "Defensive"):
@@ -239,7 +134,7 @@ def calculate_median_adjustments(
                 midfielder_stats,
             )[0]
             for stats in midfielder_stats
-            if midfielder_role(stats["name"]) == role
+            if stats["role"] == role
         ]
         if role_ratings:
             midfielder_adjustments[role] = baseline - median(role_ratings)
@@ -247,7 +142,7 @@ def calculate_median_adjustments(
     return (
         baseline,
         defender_adjustment,
-        forward_adjustments,
+        forward_adjustment,
         midfielder_adjustments,
     )
 
@@ -287,7 +182,7 @@ def print_defender_rating_table(all_player_stats, defender_rating_adjustment):
 def print_forward_rating_table(
     all_player_stats,
     defender_stats,
-    forward_rating_adjustments,
+    forward_rating_adjustment,
 ):
     """Print all forwards ordered from highest to lowest rating."""
     forward_stats = [
@@ -302,9 +197,9 @@ def print_forward_rating_table(
                 stats,
                 forward_stats,
                 defender_stats,
-                forward_rating_adjustments.get(forward_role(stats["name"]), 0.0),
+                forward_rating_adjustment,
             )[0],
-            forward_role(stats["name"]),
+            stats["role"],
         )
         for stats in forward_stats
     ]
@@ -348,11 +243,11 @@ def print_midfielder_rating_table(
                 midfielder_stats,
                 midfielder_stats,
                 midfielder_rating_adjustments.get(
-                    midfielder_role(stats["name"]),
+                    stats["role"],
                     0.0,
                 ),
             )[0],
-            midfielder_role(stats["name"]),
+            stats["role"],
         )
         for stats in midfielder_stats
     ]
@@ -382,11 +277,36 @@ def print_midfielder_rating_table(
         )
 
 
+def select_dataset():
+    """Prompt the user to select a player stats CSV beside this script."""
+    data_files = sorted(
+        Path(__file__).parent.glob("*players*stats.csv"),
+        key=lambda path: path.name.casefold(),
+    )
+    if not data_files:
+        print("No player stats CSV datasets were found beside this script.")
+        return None
+
+    print("Available datasets:")
+    for index, data_file in enumerate(data_files, start=1):
+        print(f"{index}. {data_file.name}")
+
+    while True:
+        selection = input("Select a dataset number: ").strip()
+        if selection.isdigit() and 1 <= int(selection) <= len(data_files):
+            return data_files[int(selection) - 1]
+        print(f"Enter a number from 1 to {len(data_files)}.")
+
+
 
 def main():
     """Load player stats, calculate a weighted rating, and print the result."""
-    csv_path = Path(__file__).with_name(
-        "england-premier-league-players-2018-to-2019-stats.csv"
+    csv_path = select_dataset()
+    if csv_path is None:
+        return
+
+    min_appearances = (
+        5 if "2026-to-2027" in csv_path.name else MIN_APPEARANCES
     )
 
     with csv_path.open(newline="", encoding="utf-8-sig") as csv_file:
@@ -402,6 +322,7 @@ def main():
             {
                 "name": name,
                 "position": player["position"].strip(),
+                "role": player["role"].strip(),
                 "appearances": 0,
                 "goals": 0,
                 "assists": 0,
@@ -457,7 +378,7 @@ def main():
         stats
         for stats in stats_by_player.values()
         if stats["position"].casefold() != "goalkeeper"
-        and stats["appearances"] >= MIN_APPEARANCES
+        and stats["appearances"] >= min_appearances
     ]
     defender_stats = [
         stats
@@ -477,7 +398,7 @@ def main():
     (
         defender_median,
         defender_rating_adjustment,
-        forward_rating_adjustments,
+        forward_rating_adjustment,
         midfielder_rating_adjustments,
     ) = calculate_median_adjustments(
         all_player_stats,
@@ -499,7 +420,7 @@ def main():
         print_forward_rating_table(
             all_player_stats,
             defender_stats,
-            forward_rating_adjustments,
+            forward_rating_adjustment,
         )
         return
     if player_name == "midfielders":
@@ -518,9 +439,9 @@ def main():
     if stats["position"].casefold() == "goalkeeper":
         print("Goalkeepers are excluded from the rating system.")
         return
-    if stats["appearances"] < MIN_APPEARANCES:
+    if stats["appearances"] < min_appearances:
         print(
-            f"At least {MIN_APPEARANCES} appearances are required for a rating."
+            f"At least {min_appearances} appearances are required for a rating."
         )
         return
 
@@ -539,13 +460,10 @@ def main():
     )
     rating_adjustment = 0.0
     if position == "forward":
-        rating_adjustment = forward_rating_adjustments.get(
-            forward_role(stats["name"]),
-            0.0,
-        )
+        rating_adjustment = forward_rating_adjustment
     elif position == "midfielder":
         rating_adjustment = midfielder_rating_adjustments.get(
-            midfielder_role(stats["name"]),
+            stats["role"],
             0.0,
         )
     elif position == "defender":
@@ -564,7 +482,7 @@ def main():
     print(f"Goals per 90: {stats['goals_per_90']:.2f}")
     print(f"Assists per 90: {stats['assists_per_90']:.2f}")
     if position == "midfielder":
-        print(f"Midfielder category: {midfielder_role(stats['name'])}")
+        print(f"Midfielder category: {stats['role']}")
     if is_defender or is_midfielder:
         print(f"Goals conceded per 90: {stats['conceded_per_90']:.2f}")
         print(f"Cards per 90: {stats['cards_per_90']:.2f}")
