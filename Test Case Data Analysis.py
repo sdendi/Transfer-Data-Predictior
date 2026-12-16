@@ -1,5 +1,4 @@
 import csv
-from statistics import median
 from pathlib import Path
 #import soccerdata as sd
 # Create scraper class instance
@@ -19,6 +18,14 @@ def percentile_score(value, peer_values):
     return average_rank / (len(peer_values) - 1) * 100
 
 
+def safe_float(value):
+    """Convert a CSV number to float, treating missing values as zero."""
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def calculate_player_rating(
     stats,
     attacking_peer_stats,
@@ -31,10 +38,19 @@ def calculate_player_rating(
         "goal_contributions_per_90": 1 / 4,
     }
     defensive_weights = {
-        "conceded_per_90": 0.40,
-        "cards_per_90": 0.10,
-        "clean_sheets": 0.20,
-        "clean_sheets_per_90": 0.20,
+        "conceded_per_90": 1,
+        "cards_per_90": 1,
+        "clean_sheets": 1,
+        "clean_sheets_per_90": 1,
+        "tackles_per_90": 1,
+        "dispossessed_per_90": 1,
+        "interceptions_per_90": 1,
+        "shots_faced_per_90": 1,
+        "dribbled_past_per_90": 1,
+        "blocks_per_90": 1,
+        "clearances_per_90": 1,
+        "pen_committed_per_90": 1,
+        "duels_won_per_90": 1,
     }
     position = stats["position"].casefold()
     is_defender = position == "defender"
@@ -45,7 +61,13 @@ def calculate_player_rating(
         weights = {
             metric: weight * 0.10 for metric, weight in attacking_weights.items()
         }
-        weights.update(defensive_weights)
+        defensive_scale = 0.90 / sum(defensive_weights.values())
+        weights.update(
+            {
+                metric: weight * defensive_scale
+                for metric, weight in defensive_weights.items()
+            }
+        )
     elif is_midfielder:
         midfielder_category = stats["role"]
         attacking_share = {
@@ -69,7 +91,14 @@ def calculate_player_rating(
         weights = attacking_weights.copy()
 
     lower_is_better = (
-        {"conceded_per_90", "cards_per_90"}
+        {
+            "conceded_per_90",
+            "cards_per_90",
+            "dispossessed_per_90",
+            "shots_faced_per_90",
+            "dribbled_past_per_90",
+            "pen_committed_per_90",
+        }
         if is_defender or is_midfielder
         else set()
     )
@@ -93,61 +122,7 @@ def calculate_player_rating(
     return max(0.0, min(100.0, rating + rating_adjustment)), category_scores, weights
 
 
-def calculate_median_adjustments(
-    all_player_stats,
-    defender_stats,
-    forward_stats,
-    midfielder_stats,
-):
-    """Median-center role and category ratings on a 50-point baseline."""
-    baseline = 50.0
-    defender_ratings = [
-        calculate_player_rating(
-            stats,
-            all_player_stats,
-            defender_stats,
-        )[0]
-        for stats in defender_stats
-    ]
-    defender_adjustment = (
-        baseline - median(defender_ratings) if defender_ratings else 0.0
-    )
-
-    forward_ratings = [
-        calculate_player_rating(
-            stats,
-            forward_stats,
-            defender_stats,
-        )[0]
-        for stats in forward_stats
-    ]
-    forward_adjustment = (
-        baseline - median(forward_ratings) if forward_ratings else 0.0
-    )
-
-    midfielder_adjustments = {}
-    for role in ("Attacking", "Central", "Defensive"):
-        role_ratings = [
-            calculate_player_rating(
-                stats,
-                midfielder_stats,
-                midfielder_stats,
-            )[0]
-            for stats in midfielder_stats
-            if stats["role"] == role
-        ]
-        if role_ratings:
-            midfielder_adjustments[role] = baseline - median(role_ratings)
-
-    return (
-        baseline,
-        defender_adjustment,
-        forward_adjustment,
-        midfielder_adjustments,
-    )
-
-
-def print_defender_rating_table(all_player_stats, defender_rating_adjustment):
+def print_defender_rating_table(all_player_stats):
     """Print all defenders ordered from highest to lowest rating."""
     defender_stats = [
         stats
@@ -161,7 +136,7 @@ def print_defender_rating_table(all_player_stats, defender_rating_adjustment):
                 stats,
                 all_player_stats,
                 defender_stats,
-                defender_rating_adjustment,
+                0.0,
             )[0],
         )
         for stats in defender_stats
@@ -182,7 +157,6 @@ def print_defender_rating_table(all_player_stats, defender_rating_adjustment):
 def print_forward_rating_table(
     all_player_stats,
     defender_stats,
-    forward_rating_adjustment,
 ):
     """Print all forwards ordered from highest to lowest rating."""
     forward_stats = [
@@ -197,7 +171,7 @@ def print_forward_rating_table(
                 stats,
                 forward_stats,
                 defender_stats,
-                forward_rating_adjustment,
+                0.0,
             )[0],
             stats["role"],
         )
@@ -225,10 +199,7 @@ def print_forward_rating_table(
         )
 
 
-def print_midfielder_rating_table(
-    all_player_stats,
-    midfielder_rating_adjustments,
-):
+def print_midfielder_rating_table(all_player_stats):
     """Print all midfielders ordered from highest to lowest rating."""
     midfielder_stats = [
         stats
@@ -242,10 +213,7 @@ def print_midfielder_rating_table(
                 stats,
                 midfielder_stats,
                 midfielder_stats,
-                midfielder_rating_adjustments.get(
-                    stats["role"],
-                    0.0,
-                ),
+                0.0,
             )[0],
             stats["role"],
         )
@@ -332,6 +300,15 @@ def main():
                 "assists_per_90_minutes": 0.0,
                 "conceded_per_90_minutes": 0.0,
                 "cards_per_90_minutes": 0.0,
+                "tackles_per_90_minutes": 0.0,
+                "dispossessed_per_90_minutes": 0.0,
+                "interceptions_per_90_minutes": 0.0,
+                "shots_faced_per_90_minutes": 0.0,
+                "dribbled_past_per_90_minutes": 0.0,
+                "blocks_per_90_minutes": 0.0,
+                "clearances_per_90_minutes": 0.0,
+                "pen_committed_per_90_minutes": 0.0,
+                "duels_won_per_90_minutes": 0.0,
             },
         )
         stats["appearances"] += int(player["appearances_overall"])
@@ -346,11 +323,26 @@ def main():
             float(player["assists_per_90_overall"]) * minutes
         )
         stats["conceded_per_90_minutes"] += (
-            float(player["conceded_per_90_overall"]) * minutes
+            safe_float(player["conceded_per_90_overall"]) * minutes
         )
         stats["cards_per_90_minutes"] += (
-            float(player["cards_per_90_overall"]) * minutes
+            safe_float(player["cards_per_90_overall"]) * minutes
         )
+        defensive_per_90_fields = {
+            "tackles_per_90": "tackles_per_90_overall",
+            "dispossessed_per_90": "dispossesed_per_90_overall",
+            "interceptions_per_90": "interceptions_per_90_overall",
+            "shots_faced_per_90": "shots_faced_per_90_overall",
+            "dribbled_past_per_90": "dribbled_past_per_90_overall",
+            "blocks_per_90": "blocks_per_90_overall",
+            "clearances_per_90": "clearances_per_90_overall",
+            "pen_committed_per_90": "pen_committed_per_90_overall",
+            "duels_won_per_90": "duels_won_per_90_overall",
+        }
+        for stats_field, csv_field in defensive_per_90_fields.items():
+            stats[f"{stats_field}_minutes"] += (
+                safe_float(player[csv_field]) * minutes
+            )
 
     for stats in stats_by_player.values():
         minutes = stats["minutes"]
@@ -369,6 +361,23 @@ def main():
         stats["clean_sheets_per_90"] = (
             stats["clean_sheets"] * 90 / minutes if minutes else 0.0
         )
+        defensive_per_90_fields = (
+            "tackles_per_90",
+            "dispossessed_per_90",
+            "interceptions_per_90",
+            "shots_faced_per_90",
+            "dribbled_past_per_90",
+            "blocks_per_90",
+            "clearances_per_90",
+            "pen_committed_per_90",
+            "duels_won_per_90",
+        )
+        for stats_field in defensive_per_90_fields:
+            stats[stats_field] = (
+                stats[f"{stats_field}_minutes"] / minutes
+                if minutes
+                else 0.0
+            )
         stats["goal_contributions"] = stats["goals"] + stats["assists"]
         stats["goal_contributions_per_90"] = (
             stats["goals_per_90"] + stats["assists_per_90"]
@@ -395,39 +404,21 @@ def main():
         for stats in all_player_stats
         if stats["position"].casefold() == "midfielder"
     ]
-    (
-        defender_median,
-        defender_rating_adjustment,
-        forward_rating_adjustment,
-        midfielder_rating_adjustments,
-    ) = calculate_median_adjustments(
-        all_player_stats,
-        defender_stats,
-        forward_stats,
-        midfielder_stats,
-    )
     player_name = input(
         "Enter a player name, or type 'defenders', 'midfielders', "
         "or 'forwards' for a rating table: "
     ).strip().casefold()
     if player_name == "defenders":
-        print_defender_rating_table(
-            all_player_stats,
-            defender_rating_adjustment,
-        )
+        print_defender_rating_table(all_player_stats)
         return
     if player_name == "forwards":
         print_forward_rating_table(
             all_player_stats,
             defender_stats,
-            forward_rating_adjustment,
         )
         return
     if player_name == "midfielders":
-        print_midfielder_rating_table(
-            all_player_stats,
-            midfielder_rating_adjustments,
-        )
+        print_midfielder_rating_table(all_player_stats)
         return
 
     # Stop if the entered name does not match a player in the dataset.
@@ -458,21 +449,11 @@ def main():
     defensive_peer_stats = (
         midfielder_stats if position == "midfielder" else defender_stats
     )
-    rating_adjustment = 0.0
-    if position == "forward":
-        rating_adjustment = forward_rating_adjustment
-    elif position == "midfielder":
-        rating_adjustment = midfielder_rating_adjustments.get(
-            stats["role"],
-            0.0,
-        )
-    elif position == "defender":
-        rating_adjustment = defender_rating_adjustment
     rating, category_scores, weights = calculate_player_rating(
         stats,
         attacking_peer_stats,
         defensive_peer_stats,
-        rating_adjustment,
+        0.0,
     )
 
     print(f"Player: {stats['name']}")
@@ -488,6 +469,15 @@ def main():
         print(f"Cards per 90: {stats['cards_per_90']:.2f}")
         print(f"Clean sheets: {stats['clean_sheets']}")
         print(f"Clean sheets per 90: {stats['clean_sheets_per_90']:.2f}")
+        print(f"Tackles per 90: {stats['tackles_per_90']:.2f}")
+        print(f"Dispossessed per 90: {stats['dispossessed_per_90']:.2f}")
+        print(f"Interceptions per 90: {stats['interceptions_per_90']:.2f}")
+        print(f"Shots faced per 90: {stats['shots_faced_per_90']:.2f}")
+        print(f"Dribbled past per 90: {stats['dribbled_past_per_90']:.2f}")
+        print(f"Blocks per 90: {stats['blocks_per_90']:.2f}")
+        print(f"Clearances per 90: {stats['clearances_per_90']:.2f}")
+        print(f"Penalties committed per 90: {stats['pen_committed_per_90']:.2f}")
+        print(f"Duels won per 90: {stats['duels_won_per_90']:.2f}")
     for metric, weight in weights.items():
         score = category_scores[metric]
         print(
